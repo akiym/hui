@@ -1,0 +1,22 @@
+.build/
+build/
+.swiftpm/
+*.xcodeproj
+.DS_Store
+# 参考コードと一時ファイル
+docs/refs/
+tmp/
+# scripts/build-ghostty.sh の生成物
+vendor/GhosttyKit.xcframework/
+vendor/ghostty-resources/
+# scripts/build-ghostty-vt.sh の生成物
+vendor/ghostty-vt/
+Sources/CGhosttyVT/include/ghostty/
+# CI の setup-zig は zig の cache を ZIG_*_CACHE_DIR でリポジトリ直下に向ける(手元では vendor/ghostty/ に出る)
+.zig-cache/
+# scripts/test-mac.sh の実行記録
+.mac-test/
+# superpowers の作業ファイル
+.superpowers/
+# 1Password の参照(vault と項目の名前)を書く手元のファイル
+gh-infra.env

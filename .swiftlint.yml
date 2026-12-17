@@ -1,0 +1,46 @@
+included:
+  - Package.swift
+  - Sources
+  - Tests
+
+# 見た目は swift-format(.swift-format)に任せる。食い違うと両方を同時に満たせないので、重なるルールはこちらで切る
+disabled_rules:
+  - closure_parameter_position
+  - line_length
+  - opening_brace
+  - statement_position
+  - trailing_comma
+  - trailing_newline
+  - trailing_whitespace
+  - vertical_parameter_alignment
+  - vertical_whitespace
+  # Data を表示用の文字列にする箇所では、不正な UTF-8 を置換文字にして先へ進めたい(子プロセスの出力など)
+  - optional_data_string_conversion
+  # 大きさの指標。キー入力や ghostty の action、制御プロトコルの分岐を 1 か所の switch に並べているほか、
+  # AppKit 層は Linux で検証できず分割の誤りに気付けないので、上限で切らずにレビューで見る
+  - cyclomatic_complexity
+  - file_length
+  - function_body_length
+  - function_parameter_count
+  - large_tuple
+  - type_body_length
+
+identifier_name:
+  # ループ変数や座標(i, x, y)、fd など、短くて意味が通る名前を使っている
+  min_length: 1
+
+inclusive_language:
+  # 擬似端末の master / slave は POSIX の用語(posix_openpt・ptsname)で、言い換えると対応が追えなくなる
+  override_allowed_terms:
+    - master
+    - slave
+
+type_name:
+  # セッションのスナップショットを版ごとに読む Decodable
+  excluded:
+    - V2
+
+nesting:
+  # Decodable の型を、それを読む型の中に置いている
+  type_level: 2
+  ignore_coding_keys: true

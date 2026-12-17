@@ -1,0 +1,6 @@
+[tagpr]
+	releaseBranch = main
+	versionFile = Sources/HuiCore/Version.swift
+	vPrefix = true
+	changelogFile = CHANGELOG.md
+	release = false

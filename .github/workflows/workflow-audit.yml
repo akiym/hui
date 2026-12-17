@@ -1,0 +1,55 @@
+name: workflow-audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+# cache-mode は workflow 単位の設定なので、この検査は ci.yml に混ぜず別 workflow にしている。
+cache-mode: none
+
+# PR への force-push で古い run を止める。main への push はキャンセルしない。
+concurrency:
+  group: workflow-audit-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  # required status checks に 1 つで登録できるよう、2 つの検査を 1 job の
+  # ステップにしてある(チェック名は job 名)。同じ VM を共有するので、後の
+  # ステップは前のステップの環境(PATH 上の gh、workspace)を書き換えられるが、
+  # 終わったステップの結果は覆せない。GH_TOKEN を渡す lockfile 検査を先に置き、
+  # サードパーティの zizmor-action を後にするのはそのため。
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write # zizmor の結果(SARIF)を code scanning に上げる
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # --verify は lockfile の各 pin が upstream に今も存在し、記録した ref の履歴に
+      # 含まれるかまで API で確かめるので GITHUB_TOKEN が要る。--verify-local は
+      # 「全 uses に lockfile のエントリがあるか」しか見ない(pre-commit 向け)。
+      - name: actions-lock
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh extension install github/gh-actions-lock --pin v0.5.1
+          gh actions-lock --verify
+      # lockfile 検査が落ちても zizmor の結果は毎回見たい。
+      - name: zizmor
+        if: ${{ !cancelled() }}
+        uses: zizmorcore/zizmor-action@v0.9.2
+        with:
+          # SARIF のモード(下)は指摘があっても job を落とさないので、検査としてはこちらを残す
+          advanced-security: false
+          annotations: true
+      # Security タブで指摘を追えるよう code scanning にも上げる。fork の PR の token は
+      # security-events に書けないので、main への push のときだけ。
+      - name: zizmor (code scanning)
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        uses: zizmorcore/zizmor-action@v0.9.2

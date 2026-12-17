@@ -1,0 +1,150 @@
+hui
+Copyright 2026 Takumi Akiyama
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+It includes or is derived from the following third-party works.
+
+herdr
+  https://github.com/herdrdev/herdr
+  License: Apache-2.0
+  Revision: ee5bfb5041bb3e4a49d591c72308aae3c81ecdde
+  Used in hui:
+    - src/config/keybinds.rs (the default keys, the chord notation and the
+      names of the [keys] settings, ported to Keys/ and Config/)
+    - src/client/shell.rs (the state dots, their colors and the priority
+      order of the states, ported to AgentState.swift and SidebarView.swift)
+    - src/detect/mod.rs (the alternative names of an agent, ported to
+      AgentIdentity.swift)
+
+herdr-app
+  https://github.com/herdrdev/herdr-app
+  License: Apache-2.0
+  Revision: 72d5729718c9ff9c6e413c38f335e8b9f61257b4
+  Used in hui:
+    - defaults/mods/agents/main.js (the sections of the agent list and the
+      short form of an elapsed time, ported to AgentList.swift)
+
+Ghostty
+  https://github.com/ghostty-org/ghostty
+  License: MIT
+  Revision: 83fb95624b0439ee660c2679b43b38c8b63769cd (v1.4.0)
+  Used in hui:
+    - macos/Sources/Ghostty/ (the embedding code, ported)
+    - macos/Sources/Helpers/Extensions/NSPasteboard+Extension.swift (the pasteboard-to-text rules, ported)
+    - macos/Sources/Ghostty/Surface View/SurfaceView.swift and OSSurfaceView.swift (the search bar and search state, ported to Search/)
+    - GhosttyKit.xcframework, built from the source above
+    - src/termio/shell_integration.zig (the shell integration environment, ported to ShellCommand.swift)
+    - the shell integration scripts, themes and terminfo entries that the
+      build installs under share/, bundled unmodified in hui.app under
+      Contents/Resources/ghostty/ and Contents/Resources/terminfo/
+  Third-party works in GhosttyKit and in the bundled resources:
+    - the shell integration scripts for bash and zsh are derived from Kitty
+      and licensed under GPL-3.0 (stated at the top of each file). They are
+      separate files that the shell of a pane sources; hui does not link them
+    - bash-preexec (shell-integration/bash/bash-preexec.sh), MIT,
+      Copyright (c) 2017 Ryan Caloras and contributors
+      (https://github.com/rcaloras/bash-preexec)
+    - the themes come from iTerm2-Color-Schemes, MIT,
+      Copyright (c) 2011 to Present Mark Badolato
+      (https://github.com/mbadolato/iTerm2-Color-Schemes)
+      Both are under the terms of the MIT License printed below.
+    - libintl (GNU gettext 0.24), LGPL-2.1-or-later, statically linked. The
+      scripts in scripts/ rebuild GhosttyKit and hui from source, so libintl
+      can be replaced with a modified version
+    - FreeType (FTL), libpng, zlib, oniguruma, glslang, SPIRV-Cross,
+      sentry-native, breakpad, Dear ImGui, highway, simdutf, wuffs, libxev,
+      zig-objc, zf, libvaxis, zigimg, z2d (MPL-2.0) and uucode
+    - the embedded fonts: JetBrains Mono and Noto Emoji (OFL-1.1), Symbols
+      Nerd Font (MIT) and the others listed in fonts/README.md
+  The license texts of these works are bundled in hui.app under
+  Contents/Resources/ThirdPartyLicenses/ghostty-deps/ (GPL-3.0 is in
+  shell-integration/, LGPL in gettext/COPYING.LIB).
+
+  MIT License
+
+  Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+lobe-icons
+  https://github.com/lobehub/lobe-icons
+  License: MIT
+  Revision: ea434b96e75813517b377825e01c0df61dee8836
+  Used in hui:
+    - src/Claude/components/Mono.tsx, src/Codex/components/Inner.tsx,
+      src/OpenCode/components/Mono.tsx and src/Pi/components/Mono.tsx (the
+      path data, copied unmodified; the two paths of Pi are concatenated)
+    - src/Claude/style.ts, src/Codex/style.ts, src/OpenCode/style.ts,
+      src/Pi/style.ts, src/Codex/components/Inner.tsx (the avatar colors,
+      gradient and scale)
+    - src/features/IconAvatar/index.tsx and util.ts (the round avatar and
+      its inner ring, ported to SwiftUI)
+  The Claude logo is a trademark of Anthropic, the Codex logo is a trademark
+  of OpenAI, and the opencode and Pi logos are trademarks of their respective
+  owners.
+  hui shows them only to identify the agent running in a pane and is not
+  affiliated with or endorsed by these owners.
+
+  MIT License
+
+  Copyright (c) 2023 LobeHub
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+libghostty-vt
+  https://github.com/ghostty-org/ghostty
+  License: MIT (Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors)
+  Revision: vt-1.1.0 (the libghostty-vt-1.1.0 release tarball)
+  Used in hui:
+    - libghostty-vt.a, built from the source above and statically linked into
+      huid (the terminal state of each pane). The test binaries link it too;
+      the hui app, hui-attach and huictl do not
+  Third-party code linked into libghostty-vt.a (name, version, license):
+    - highway 1.2.0, Apache-2.0 OR BSD-3-Clause
+    - simdutf 9.0.0, Apache-2.0 OR MIT
+    - translate_c 2.0.0, MIT
+    - uucode 0.2.0, MIT AND Unicode-3.0
+    - wuffs 0.4.0-alpha.10, Apache-2.0 OR MIT
+  The license texts of libghostty-vt and these dependencies are bundled in
+  hui.app under Contents/Resources/ThirdPartyLicenses/ghostty-vt/.
+
+TOMLDecoder
+  https://github.com/dduan/TOMLDecoder
+  License: MIT (Copyright (c) 2019 TOMLDecoder contributors)
+  Revision: a2bbd2796fe3064e107de18cb56031052c4fa899 (0.4.5)
+  Used in hui:
+    - linked into every binary through HuiCore (reads config.toml)
+  The license text is bundled in hui.app under
+  Contents/Resources/ThirdPartyLicenses/tomldecoder/.

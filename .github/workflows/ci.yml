@@ -1,0 +1,149 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# PR への force-push で古い run を止める(macOS runner の消費を抑える)。
+# main への push はキャンセルしない。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  # vendor/ghostty(v1.4.0)の build.zig.zon の minimum_zig_version。libghostty-vt 1.1.0 も 0.17.0 を要る
+  ZIG_VERSION: "0.17.0"
+
+jobs:
+  # Linux でビルドできる範囲(HuiCore・HuiServer・HuiDaemon)のテストを回す。
+  # AppKit 層と GhosttyKit は Package.swift の #if os(macOS) でここでは対象外。
+  swift-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # macOS の Xcode 27 付属 Swift と minor を揃える(patch は Xcode の更新で動くので固定しない)
+    container: swift:6.4
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # libghostty-vt は版と zig と build-ghostty-vt.sh が同じなら同じものができる(版はスクリプトに書いてある)
+      - id: ghostty-vt-cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: vendor/ghostty-vt
+          key: ghostty-vt-${{ runner.os }}-${{ runner.arch }}-zig${{ env.ZIG_VERSION }}-${{ hashFiles('scripts/build-ghostty-vt.sh') }}
+      # swift イメージには curl・python3・xz が入っていない(xz は setup-zig の展開に要る)
+      - if: steps.ghostty-vt-cache.outputs.cache-hit != 'true'
+        run: apt-get update && apt-get install -y --no-install-recommends curl ca-certificates python3 xz-utils
+      - if: steps.ghostty-vt-cache.outputs.cache-hit != 'true'
+        uses: mlugg/setup-zig@v2.2.1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          # build-ghostty-vt.sh は毎回空の zig cache で組むので、setup-zig の cache は使われない
+          use-cache: false
+      # キャッシュが当たっても飛ばさない。最新なら zig を使わずにヘッダを Sources/CGhosttyVT/include へ写すだけで終わる
+      - run: scripts/build-ghostty-vt.sh
+
+      - run: swift test
+        timeout-minutes: 10
+
+  # swift format(見た目)と SwiftLint(書き方)の検査。ソースを読むだけなので AppKit 層も Linux で見られる。
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: swift:6.4
+    env:
+      SWIFTLINT_VERSION: 0.65.1
+      SWIFTLINT_SHA256: caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift format lint --strict --parallel --recursive Package.swift Sources Tests
+      # SourceKit を使うルールは既定でほぼ無いので、依存ライブラリの要らない static 版を使う
+      - name: Install SwiftLint
+        if: ${{ !cancelled() }}
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl unzip
+          curl -fsSL -o /tmp/swiftlint.zip \
+            "https://github.com/realm/SwiftLint/releases/download/${SWIFTLINT_VERSION}/swiftlint_linux_amd64.zip"
+          echo "${SWIFTLINT_SHA256}  /tmp/swiftlint.zip" | sha256sum -c -
+          unzip -p /tmp/swiftlint.zip swiftlint-static > /usr/local/bin/swiftlint
+          chmod +x /usr/local/bin/swiftlint
+      # swift format の指摘があっても SwiftLint の結果は毎回見たい
+      - if: ${{ !cancelled() }}
+        run: swiftlint lint --strict
+
+  # AppKit 層(Sources/hui)と HuiAppTests はここが唯一の機械検証。
+  # platforms が macOS 27 なので macOS 27 SDK を持つ Xcode 27 が要る。
+  # macos-26 イメージは Xcode 26 までしか載らないため、public preview の
+  # xcode-27 ラベル(macOS 27 + Xcode 27)を使う。
+  swift-macos:
+    runs-on: xcode-27
+    # GhosttyKit のキャッシュが外れると zig のフルビルドが乗る
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      # Linux 側と minor がずれていないかをログで確かめられるようにする
+      - run: swift --version
+      - uses: mlugg/setup-zig@v2.2.1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      # GhosttyKit は submodule の commit と zig・macOS SDK・Xcode・build-ghostty.sh が同じなら同じものが
+      # できるので、そのキーでキャッシュして毎回の zig フルビルドを避ける。
+      - id: ghostty
+        env:
+          SCRIPT_HASH: ${{ hashFiles('scripts/build-ghostty.sh') }}
+        run: |
+          xcode=$(xcodebuild -version | tr '\n' ' ' | tr -s ' ' '-')
+          echo "key=ghosttykit-$RUNNER_OS-$RUNNER_ARCH-$(sw_vers -productVersion)-${xcode}zig$ZIG_VERSION-$(git rev-parse HEAD:vendor/ghostty)-$SCRIPT_HASH" >> "$GITHUB_OUTPUT"
+      - id: ghostty-cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            vendor/GhosttyKit.xcframework
+            vendor/ghostty-resources
+          key: ${{ steps.ghostty.outputs.key }}
+      - if: steps.ghostty-cache.outputs.cache-hit != 'true'
+        run: scripts/build-ghostty.sh
+      - id: ghostty-vt-cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: vendor/ghostty-vt
+          key: ghostty-vt-${{ runner.os }}-${{ runner.arch }}-zig${{ env.ZIG_VERSION }}-${{ hashFiles('scripts/build-ghostty-vt.sh') }}
+      # キャッシュが当たっても飛ばさない。最新なら zig を使わずにヘッダを Sources/CGhosttyVT/include へ写すだけで終わる
+      - run: scripts/build-ghostty-vt.sh
+
+      - run: swift build
+      # 止まったときにプロセス一覧とスタックを残す見張り付き。結果は .mac-test/ に入る。
+      # 見張りがスタックを残してから落とせるよう、TIMEOUT は step の上限より短くする
+      - run: scripts/test-mac.sh
+        timeout-minutes: 10
+        env:
+          TIMEOUT: "300"
+      - if: failure()
+        run: cat .mac-test/latest/report.txt
+      - if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: mac-test
+          # .mac-test は隠しディレクトリで、v4.4 以降は既定で除かれて何も上がらない
+          include-hidden-files: true
+          path: |
+            .mac-test/
+            !.mac-test/latest
+      # README の導線(release ビルド + .app 組み立て + ad-hoc 署名)が macOS の
+      # bash で通ることの唯一の機械検証。
+      - run: scripts/bundle.sh
+      # Ghostty を上げて依存が増えたのに scripts/sbom.py の表を直していない、をリリースの前に見つける
+      - run: python3 -I scripts/sbom.py build/hui.spdx.json

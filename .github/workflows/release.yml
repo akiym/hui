@@ -1,0 +1,254 @@
+name: release
+
+# tagpr とリリースビルドを同一 workflow で連結する。tagpr が GITHUB_TOKEN で打ったタグは
+# 他の workflow を発火させないため、タグ push トリガーではなく tagpr job の出力で後続 job を回す。
+# workflow_dispatch は notarize 失敗などのリトライ用 — 各 job は冪等
+# (gh release view || create、upload --clobber)なので同じタグで打ち直せる。
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to rebuild (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions: {}
+
+# リリースビルドではキャッシュを一切使わない(cache poisoning で配布物を汚染させないため)。
+# GhosttyKit と libghostty-vt も毎回 zig でビルドする。build job から macos job へは artifact で渡す。
+cache-mode: none
+
+env:
+  # vendor/ghostty(v1.4.0)の build.zig.zon の minimum_zig_version。libghostty-vt 1.1.0 も 0.17.0 を要る
+  ZIG_VERSION: "0.17.0"
+
+jobs:
+  tagpr:
+    # workflow 全体で group を共有すると、macos の承認待ちの間に pending になった release PR の
+    # merge run が後続 push に cancel され(pending は group あたり 1 つ)、そのタグが打たれない。
+    # tagpr は push 間だけ直列化すれば足り、cancel された pending run は新しい run が同じ
+    # ブランチ先頭を見るので害がない。
+    concurrency:
+      group: release-tagpr
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # release PR のブランチとタグを push する
+      pull-requests: write # release PR を作る・更新する
+      issues: read # release PR のラベル(tagpr:minor など)を読む
+    outputs:
+      tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || steps.tagpr.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: tagpr
+        if: github.event_name == 'push'
+        uses: Songmu/tagpr@v1.22.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # テストは release PR の required status checks(ci.yml)に任せ、この workflow ではやり直さない。
+  verify:
+    needs: tagpr
+    if: needs.tagpr.outputs.tag != ''
+    concurrency:
+      group: release-verify-${{ needs.tagpr.outputs.tag }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ needs.tagpr.outputs.tag }}
+          persist-credentials: false
+          # 下の祖先判定に main までの履歴が要る
+          fetch-depth: 0
+      # workflow_dispatch は既存のタグなら何でも受ける。main に入っていないコミットに打ったタグを
+      # 署名・notarize させない(main に入るには required status checks を通る必要がある)。
+      - name: Check the tag is on main
+        env:
+          TAG: ${{ needs.tagpr.outputs.tag }}
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "error: tag $TAG is not on main" >&2
+            exit 1
+          fi
+      # 版の書き換えは tagpr に任せたが、タグと Version.swift が食い違ったまま焼くと
+      # 名前と中身の版が違う配布物が黙って出る。署名鍵に触る前にタグ側からも縛る。
+      - name: Check the tag against Version.swift
+        env:
+          TAG: ${{ needs.tagpr.outputs.tag }}
+        run: |
+          version=$(sed -n 's/^ *public static let version = "\([^"]*\)"$/\1/p' Sources/HuiCore/Version.swift)
+          if [ -z "$version" ]; then
+            echo "error: cannot read Hui.version from Sources/HuiCore/Version.swift" >&2
+            exit 1
+          fi
+          if [ "$version" != "${TAG#v}" ]; then
+            echo "error: tag $TAG does not match Hui.version $version" >&2
+            exit 1
+          fi
+
+  create-release:
+    needs: [tagpr, verify]
+    concurrency:
+      group: release-${{ needs.tagpr.outputs.tag }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # draft Release を作る
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ needs.tagpr.outputs.tag }}
+          persist-credentials: false
+      # 冪等にする(リトライで落とさない)。draft のままにするのは、notarize に数十分かかる
+      # 間に zip の無い Release を公開状態で見せないため。解除は publish job。
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.tagpr.outputs.tag }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" --title "$TAG" --generate-notes --draft
+
+  # 署名前の hui.app と SBOM を組む。第三者の action(setup-zig)と zig・SwiftPM のビルドはここで済ませ、
+  # 署名鍵のある macos job には持ち込まない。ここが乗っ取られても成果物は汚せるが、鍵と
+  # notarize の資格情報には届かない。
+  build:
+    needs: [tagpr, verify]
+    concurrency:
+      group: release-build-${{ needs.tagpr.outputs.tag }}
+      cancel-in-progress: false
+    # platforms が macOS 27 なので macOS 27 SDK を持つ Xcode 27 が要る(ci.yml と同じ)。
+    runs-on: xcode-27
+    # GhosttyKit の zig フルビルド
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ needs.tagpr.outputs.tag }}
+          persist-credentials: false
+          submodules: true
+      - uses: mlugg/setup-zig@v2.2.1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          # cache-mode: none の下で actions/cache の API を叩かせない
+          use-cache: false
+      - run: scripts/build-ghostty.sh
+      - run: scripts/build-ghostty-vt.sh
+      # ad-hoc 署名で組む。macos job が Developer ID で署名し直す
+      - run: scripts/bundle.sh
+      # SBOM は vendor/ のビルド結果から作るので、それがあるこの job で作って macos job に渡す
+      - env:
+          TAG: ${{ needs.tagpr.outputs.tag }}
+        run: |
+          python3 -I scripts/sbom.py "build/hui-$TAG.spdx.json"
+          # upload-artifact は実行ビットを落とすので tar に包む
+          tar -cf build/hui-app.tar -C build hui.app "hui-$TAG.spdx.json"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: hui-app
+          path: build/hui-app.tar
+          if-no-files-found: error
+          # macos job の承認待ちと、失敗したときの re-run の間だけ残ればよい
+          retention-days: 7
+
+  # 鍵を扱う job。第三者の action は使わず、build job の成果物に署名して notarize するだけにする。
+  macos:
+    needs: [tagpr, verify, create-release, build]
+    concurrency:
+      group: release-${{ needs.tagpr.outputs.tag }}
+      cancel-in-progress: false
+    # codesign・notarytool・stapler しか使わないが、build と同じ環境で署名する
+    runs-on: xcode-27
+    # notarize の待ち時間
+    timeout-minutes: 120
+    # Apple の署名鍵・notarize 資格情報は environment secrets(release)にあり、
+    # main の workflow からしか使えない(Deployment branches)。Required reviewers の
+    # 承認が下りるまでこの job は始まらず、publish は macos に依存するので、承認しない限り
+    # Release も公開されない(docs/development.md の「リリース」)。
+    environment: release
+    permissions:
+      contents: write # zip を Release に upload する
+    steps:
+      # release-mac.sh と hui.entitlements のため。ビルドはしないので submodule は要らない
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ needs.tagpr.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: hui-app
+          path: build
+      - run: tar -xf build/hui-app.tar -C build
+
+      # p12 を一時 Keychain に入れる。Keychain のパスワードは runner 内で使い捨てるだけなので
+      # uuidgen で足りる。set-key-partition-list が無いと codesign が対話プロンプトを
+      # 出そうとして CI では固まる。
+      - name: Import the signing certificate
+        env:
+          P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/build.keychain-db"
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" \
+            -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s \
+            -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          # SIGN_IDENTITY は import した証明書から導出する(Secrets に identity 文字列を
+          # 二重管理しない)。
+          identity=$(security find-identity -v -p codesigning "$keychain" \
+            | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
+          if [ -z "$identity" ]; then
+            echo "error: no Developer ID Application identity found in the imported p12" >&2
+            exit 1
+          fi
+          echo "SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - name: Build, sign, notarize and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.tagpr.outputs.tag }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          # build job が組んだ build/hui.app に署名する(ここでは組まない)
+          PREBUILT: "1"
+        run: scripts/release-mac.sh "$TAG"
+
+  # zip が付いたときだけ draft を解除する。
+  publish:
+    needs: [tagpr, macos]
+    concurrency:
+      group: release-${{ needs.tagpr.outputs.tag }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # draft を解除する
+    steps:
+      - name: Undraft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.tagpr.outputs.tag }}
+        run: gh release edit "$TAG" --draft=false
