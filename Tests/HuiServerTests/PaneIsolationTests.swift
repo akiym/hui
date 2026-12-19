@@ -190,10 +190,11 @@ private func expectNoLeftoversAfterStopping(_ stop: (Server, ServerPaths) async 
         try await withIsolatedRelays { relays, _, _ in
             let relay = relays.attach(UUID())
             let reply = try await relay.waitForAttach()
-            relay.type("echo ctty-$((1+1)) > /dev/tty; echo pid-$$-end\n")
-            try await relay.waitForOutput("-end")
+            relay.type("echo ctty-$((1+1)) > /dev/tty; echo pid-$$-end-$((2+3))\n")
+            // 打ち込んだ行の tty エコーには現れない文字列を待つ(エコーに一致すると出力の前に抜けてしまう)
+            try await relay.waitForOutput("-end-5")
             #expect(relay.text.contains("ctty-2"))
-            #expect(relay.text.contains("pid-\(reply.pid)-end"))
+            #expect(relay.text.contains("pid-\(reply.pid)-end-5"))
         }
     }
 
@@ -201,9 +202,9 @@ private func expectNoLeftoversAfterStopping(_ stop: (Server, ServerPaths) async 
         try await withIsolatedRelays { relays, _, _ in
             let relay = relays.attach(request(UUID(), cols: 101, rows: 33))
             _ = try await relay.waitForAttach()
-            relay.type("echo size-$(stty size | tr ' ' x)-end\n")
-            try await relay.waitForOutput("-end")
-            #expect(relay.text.contains("size-33x101-end"))
+            relay.type("echo size-$(stty size | tr ' ' x)-end-$((2+3))\n")
+            try await relay.waitForOutput("-end-5")
+            #expect(relay.text.contains("size-33x101-end-5"))
         }
     }
 

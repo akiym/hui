@@ -9,7 +9,7 @@ struct StatusCommandTests {
         let directory = try shortTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let tty = directory.appendingPathComponent("tty")
-        FileManager.default.createFile(atPath: tty.path, contents: nil)
+        try Data().write(to: tty)
         let code = StatusCommand.run(
             StatusOptions(
                 state: "blocked", app: "make", message: nil, messageFromStdin: true, title: nil, kind: "question",

@@ -17,7 +17,7 @@ extension ChildProcessTests {
             init(paths: ServerPaths, pane: UUID) throws {
                 directory = try shortTemporaryDirectory()
                 tty = directory.appendingPathComponent("tty")
-                FileManager.default.createFile(atPath: tty.path, contents: nil)
+                try Data().write(to: tty)
                 self.paths = paths
                 self.pane = pane
             }

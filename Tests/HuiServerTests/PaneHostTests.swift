@@ -51,6 +51,16 @@ private func readUntil(_ host: PaneHost, _ marker: String, seconds: Double = 5) 
     return false
 }
 
+/// PTY の EOF は子が tty を閉じた時点で届き、子が回収できるようになるのはその後なので、終わるまで待つ
+private func waitForExit(_ host: PaneHost, seconds: Double = 5) -> HuiServer.ExitStatus? {
+    let deadline = Date().addingTimeInterval(seconds)
+    while Date() < deadline {
+        if let status = host.reap() { return status }
+        usleep(10_000)
+    }
+    return host.reap()
+}
+
 @Test func spawnsShellWithControllingTTYAndSize() throws {
     let host = try makeHost("echo ctty-ok > /dev/tty; stty size; pwd; echo $PWD")
     defer { host.close() }
@@ -58,7 +68,7 @@ private func readUntil(_ host: PaneHost, _ marker: String, seconds: Double = 5) 
     #expect(out.contains("ctty-ok"))
     #expect(out.contains("24 80"))
     #expect(out.contains("/tmp"))
-    #expect(host.reap() == .exited(0))
+    #expect(waitForExit(host) == .exited(0))
 }
 
 @Test func writeReachesChildAndResizeIsVisible() throws {
@@ -79,13 +89,7 @@ private func readUntil(_ host: PaneHost, _ marker: String, seconds: Double = 5) 
     while host.foregroundPID <= 0, Date() < ttyDeadline { usleep(10_000) }
     #expect(host.foregroundPID > 0)
     host.sendHangup()
-    let deadline = Date().addingTimeInterval(5)
-    var status: HuiServer.ExitStatus?
-    while status == nil, Date() < deadline {
-        status = host.reap()
-        usleep(10_000)
-    }
-    #expect(status == .signaled(SIGHUP))
+    #expect(waitForExit(host) == .signaled(SIGHUP))
 }
 
 @Test func missingCwdFallsBackToHome() throws {
