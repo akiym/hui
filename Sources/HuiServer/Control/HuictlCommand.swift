@@ -28,6 +28,14 @@ public struct StatusOptions: Equatable, Sendable {
     public var progress: Int?
 }
 
+public struct SpawnOptions: Equatable, Sendable {
+    public var dir: String
+    public var agent: String
+    public var title: String
+    public var worktree: String?
+    public var newSandbox = false
+}
+
 public struct HuictlUsageError: Error, Equatable {
     public var message: String
 }
@@ -35,12 +43,14 @@ public struct HuictlUsageError: Error, Equatable {
 public enum HuictlCommand: Equatable, Sendable {
     case notify(NotifyOptions)
     case status(StatusOptions)
+    case spawn(SpawnOptions)
     case help
 
     public static let usage = """
         usage: huictl notify [options] [MESSAGE...]
                huictl notify [options] -- COMMAND [ARG...]
                huictl status STATE [options]
+               huictl spawn --dir DIR --agent claude --title TEXT [options] < PROMPT
 
         notify:
           -t, --title TEXT      title (default: Done; with -- see below)
@@ -73,6 +83,18 @@ public enum HuictlCommand: Equatable, Sendable {
               --progress N      0 to 100 (working or blocked only)
           Writes an OSC 7501 report to /dev/tty. clear takes no other options.
 
+        spawn:
+              --dir DIR         absolute path of a directory sbxwrap already has a sandbox for
+              --agent NAME      claude
+              --title TEXT      name of the new space, a single line up to 80 bytes
+              --worktree BRANCH run in the worktree of BRANCH
+              --new-sandbox     tell the user that a sandbox will be created
+          Asks the user to start a worker in a new space and waits for the answer. The
+          prompt is read from stdin (up to 32768 bytes). hui runs "sbxwrap NAME --existing";
+          no other command can be asked for. Called by sbxwrap --hui, in a hui pane.
+          Exits 0 when started, 3 when denied, 1 when it failed. Stopping huictl
+          withdraws the request.
+
         -h, --help              show this help (also: huictl help)
         """
 
@@ -86,6 +108,7 @@ public enum HuictlCommand: Equatable, Sendable {
         switch subcommand {
         case "notify": return .notify(try parseNotify(rest))
         case "status": return .status(try parseStatus(rest))
+        case "spawn": return .spawn(try parseSpawn(rest))
         default: throw HuictlUsageError(message: "unknown subcommand: \(subcommand)")
         }
     }
@@ -198,5 +221,28 @@ public enum HuictlCommand: Equatable, Sendable {
         options.kind = kind
         options.progress = progress
         return options
+    }
+
+    private static func parseSpawn(_ arguments: ArraySlice<String>) throws(HuictlUsageError) -> SpawnOptions {
+        var rest = arguments
+        var dir: String?
+        var agent: String?
+        var title: String?
+        var worktree: String?
+        var newSandbox = false
+        while let argument = rest.popFirst() {
+            switch argument {
+            case "--dir": dir = try value(for: argument, from: &rest)
+            case "--agent": agent = try value(for: argument, from: &rest)
+            case "--title": title = try value(for: argument, from: &rest)
+            case "--worktree": worktree = try value(for: argument, from: &rest)
+            case "--new-sandbox": newSandbox = true
+            default: throw HuictlUsageError(message: "unexpected argument: \(argument)")
+            }
+        }
+        guard let dir, let agent, let title else {
+            throw HuictlUsageError(message: "spawn needs --dir, --agent and --title")
+        }
+        return SpawnOptions(dir: dir, agent: agent, title: title, worktree: worktree, newSandbox: newSandbox)
     }
 }

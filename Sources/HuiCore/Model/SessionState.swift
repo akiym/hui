@@ -202,6 +202,20 @@ public struct SessionState: Equatable, Sendable {
         return pane
     }
 
+    /// `neighbor` のある space のすぐ下に、同じディレクトリの中で space を作る。見ている space は変えない
+    public mutating func openWorkspace(below neighbor: PaneID, cwd: String, name: String) -> PaneID? {
+        guard let origin = workspace(containing: neighbor)?.id else { return nil }
+        let parent = tree.parent(of: .space(origin))
+        let index = tree.children(of: parent).firstIndex(of: .space(origin)).map { $0 + 1 } ?? Int.max
+        let pane = makePane(cwd: cwd)
+        var ws = Workspace(cwd: cwd, tab: Tab(pane: pane))
+        ws.customName = name
+        tree.insertSpace(ws.id, in: parent, at: index)
+        workspaces.append(ws)
+        syncWorkspaceOrder()
+        return pane
+    }
+
     @discardableResult
     public mutating func closeWorkspace(_ id: WorkspaceID) -> [PaneID] {
         guard workspaces.count > 1, let index = workspaces.firstIndex(where: { $0.id == id }) else { return [] }

@@ -177,8 +177,11 @@ final class GhosttyApp {
         ghostty_app_tick(app)
     }
 
-    func makeSurface(for view: SurfaceView, cwd: String, attachment: (environment: [String: String], command: String)?)
-    {
+    /// `keepsAfterExit` なら、コマンドが終わっても surface を閉じずに出力を見せ、次のキーで閉じる
+    func makeSurface(
+        for view: SurfaceView, cwd: String, attachment: (environment: [String: String], command: String)?,
+        keepsAfterExit: Bool = false
+    ) {
         var cfg = ghostty_surface_config_new()
         cfg.platform_tag = GHOSTTY_PLATFORM_MACOS
         let viewPointer = Unmanaged.passUnretained(view).toOpaque()
@@ -186,6 +189,7 @@ final class GhosttyApp {
         cfg.userdata = viewPointer
         cfg.scale_factor = Double(view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
         cfg.context = GHOSTTY_SURFACE_CONTEXT_WINDOW
+        cfg.wait_after_command = keepsAfterExit
 
         var pairs: [(key: String, value: String)] = [("HUI", "1")]
         if let attachment {

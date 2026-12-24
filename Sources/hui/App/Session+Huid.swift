@@ -81,6 +81,12 @@ extension Session {
     func handlePaneExited(_ event: PaneExitedEvent) {
         let pane = PaneID(uuid: event.pane)
         guard state.panes[pane] != nil else { return }
+        if isWorker(pane) {
+            // sbxwrap のエラーや agent の最後の出力を読めるよう残す。もう動いていないので、状態の記録だけ片付ける
+            setProgramStatus(nil, for: pane)
+            updatePane(pane) { $0.processName = nil }
+            return
+        }
         if Self.shouldClose(onExit: event.status, runtimeMilliseconds: event.runtimeMilliseconds) {
             closePane(pane)
         }

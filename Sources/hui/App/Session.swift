@@ -65,6 +65,9 @@ final class Session: GhosttyAppDelegate {
     @ObservationIgnored private var snapshotFlush: DispatchWorkItem?
     let attachment: SurfaceAttachment?
     @ObservationIgnored var huidPanes = HuidPaneRecords()
+    /// この hui が起こしたワーカーのペインと、そこで動かすコマンド。保存しないので、huid が消えた後の開き直しは
+    /// ふつうのシェルになり、ワーカーが勝手にもう一度走ることは無い
+    @ObservationIgnored private var workerCommands: [PaneID: [String]] = [:]
 
     init(
         config: Config, configDirectory: URL, ghostty: GhosttyApp, state: SessionState, attachment: SurfaceAttachment?,
@@ -315,6 +318,20 @@ final class Session: GhosttyAppDelegate {
         }
     }
 
+    /// ワーカーを、頼んだペインの space のすぐ下の新しい space で起こす。フォーカスは動かさない。
+    /// 名前欄などに入力中かもしれないので、フォーカスを戻す `apply()` は通さない
+    func openWorker(command: [String], cwd: String, name: String, below requester: PaneID) -> PaneID? {
+        guard attachment != nil, let pane = state.openWorkspace(below: requester, cwd: cwd, name: name) else {
+            return nil
+        }
+        workerCommands[pane] = command
+        makeView(pane)
+        changed()
+        return pane
+    }
+
+    func isWorker(_ pane: PaneID) -> Bool { workerCommands[pane] != nil }
+
     // MARK: - GhosttyAppDelegate
 
     func ghosttyDidRequestConfigReload() {
@@ -457,6 +474,7 @@ final class Session: GhosttyAppDelegate {
         }
         for id in closed {
             pendingSurfaces.remove(id)
+            workerCommands[id] = nil
             guard let view = views.removeValue(forKey: id) else { continue }
             view.removeFromSuperview()
             // キー入力の処理中にそのペイン自身を閉じることがあるので、surface の解放はイベント処理が終わってから行う
@@ -529,7 +547,8 @@ final class Session: GhosttyAppDelegate {
             guard let view = views[id], view.window != nil else { continue }
             pendingSurfaces.remove(id)
             let cwd = state.panes[id]?.cwd ?? NSHomeDirectory()
-            ghostty.makeSurface(for: view, cwd: cwd, attachment: surfaceAttachment(for: id, cwd: cwd))
+            ghostty.makeSurface(
+                for: view, cwd: cwd, attachment: surfaceAttachment(for: id, cwd: cwd), keepsAfterExit: isWorker(id))
             if view.surface == nil {
                 logger.error("failed to create surface")
                 continue
@@ -546,8 +565,8 @@ final class Session: GhosttyAppDelegate {
             socketPath: attachment.socket.path,
             pane: id.uuid,
             cwd: cwd.isEmpty ? NSHomeDirectory() : cwd,
-            command: config.shell.command,
-            integration: config.shell.integration
+            command: workerCommands[id] ?? config.shell.command,
+            integration: isWorker(id) ? .none : config.shell.integration
         ).environmentVariables()
         return (environment, ShellQuote.single(attachment.attachExecutable.path))
     }

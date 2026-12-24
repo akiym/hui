@@ -46,6 +46,21 @@ public final class ServerClient: Sendable {
         set { channel.onNotify = newValue }
     }
 
+    public var onSpawn: (@Sendable (SpawnRequest) -> Void)? {
+        get { channel.onSpawn }
+        set { channel.onSpawn = newValue }
+    }
+
+    public var onSpawnAnswer: (@Sendable (SpawnAnswer) -> Void)? {
+        get { channel.onSpawnAnswer }
+        set { channel.onSpawnAnswer = newValue }
+    }
+
+    public var onSpawnWithdrawn: (@Sendable (SpawnWithdrawnEvent) -> Void)? {
+        get { channel.onSpawnWithdrawn }
+        set { channel.onSpawnWithdrawn = newValue }
+    }
+
     public var onDisconnect: (@Sendable () -> Void)? {
         get { channel.onDisconnect }
         set { channel.onDisconnect = newValue }
@@ -119,6 +134,20 @@ public final class ServerClient: Sendable {
         try await channel.request(try Frame(.notify, json: request), expecting: .notifyReply).decode(NotifyReply.self)
     }
 
+    /// これ以降、ワーカーを起こす頼みが onSpawn に届く
+    public func listenForSpawns() async throws {
+        try await channel.send(Frame(.spawnListen))
+    }
+
+    /// 返るのは huid が受け付けたかだけ。人の答えは onSpawnAnswer に届く
+    public func spawn(_ request: SpawnRequest) async throws -> SpawnReply {
+        try await channel.request(try Frame(.spawn, json: request), expecting: .spawnReply).decode(SpawnReply.self)
+    }
+
+    public func answerSpawn(_ answer: SpawnAnswer) async throws {
+        try await channel.send(try Frame(.spawnAnswer, json: answer))
+    }
+
     /// 返事は無く、サーバが全ペインを片付けて接続を閉じたら完了。自分で頼んだ切断なので onDisconnect は呼ばない
     public func shutdown() async throws {
         try await channel.shutdown(timeout: Self.shutdownTimeout)
@@ -181,6 +210,9 @@ final class ClientChannel: @unchecked Sendable {
     private var paneProcessHandler: (@Sendable (PaneProcessEvent) -> Void)?
     private var paneWatchHandler: (@Sendable (PaneWatchEvent) -> Void)?
     private var notifyHandler: (@Sendable (NotifyEvent) -> Void)?
+    private var spawnHandler: (@Sendable (SpawnRequest) -> Void)?
+    private var spawnAnswerHandler: (@Sendable (SpawnAnswer) -> Void)?
+    private var spawnWithdrawnHandler: (@Sendable (SpawnWithdrawnEvent) -> Void)?
     private var disconnectHandler: (@Sendable () -> Void)?
     /// 読み取りスレッドからしか触らない
     private var loggedUnknownFrame = false
@@ -208,6 +240,21 @@ final class ClientChannel: @unchecked Sendable {
     var onNotify: (@Sendable (NotifyEvent) -> Void)? {
         get { lock.withLock { notifyHandler } }
         set { lock.withLock { notifyHandler = newValue } }
+    }
+
+    var onSpawn: (@Sendable (SpawnRequest) -> Void)? {
+        get { lock.withLock { spawnHandler } }
+        set { lock.withLock { spawnHandler = newValue } }
+    }
+
+    var onSpawnAnswer: (@Sendable (SpawnAnswer) -> Void)? {
+        get { lock.withLock { spawnAnswerHandler } }
+        set { lock.withLock { spawnAnswerHandler = newValue } }
+    }
+
+    var onSpawnWithdrawn: (@Sendable (SpawnWithdrawnEvent) -> Void)? {
+        get { lock.withLock { spawnWithdrawnHandler } }
+        set { lock.withLock { spawnWithdrawnHandler = newValue } }
     }
 
     var onDisconnect: (@Sendable () -> Void)? {
@@ -330,6 +377,9 @@ final class ClientChannel: @unchecked Sendable {
         case .paneProcess: deliver(frame, to: onPaneProcess)
         case .paneWatch: deliver(frame, to: onPaneWatch)
         case .notifyEvent: deliver(frame, to: onNotify)
+        case .spawnEvent: deliver(frame, to: onSpawn)
+        case .spawnAnswer: deliver(frame, to: onSpawnAnswer)
+        case .spawnWithdrawn: deliver(frame, to: onSpawnWithdrawn)
         default:
             lock.lock()
             let continuation = pending.isEmpty ? nil : pending.removeFirst()

@@ -17,6 +17,13 @@ public enum FrameType: UInt8, Sendable {
     case notifyEvent = 13
     case watch = 22
     case paneWatch = 23
+    /// 頼みに答えられる hui が名乗る。制御接続には huictl もいるので、名乗った接続にだけ頼みを流す
+    case spawnListen = 24
+    case spawn = 25
+    case spawnReply = 26
+    case spawnEvent = 27
+    case spawnAnswer = 28
+    case spawnWithdrawn = 29
     case attach = 16
     case attached = 17
     case input = 18

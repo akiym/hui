@@ -10,6 +10,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let tabBar: NSHostingView<TabBarView>
     private let paneArea: PaneAreaView
     let commandPalette: CommandPaletteController
+    let workerApproval: WorkerApprovalController
 
     // フルスクリーンではタイトルバーが消えて contentLayoutGuide が変わるので、タブバーは作成時に測った定数高さで持つ
     private static func titlebarHeight(of window: NSWindow) -> CGFloat {
@@ -44,6 +45,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.titlebarSeparatorStyle = .none
         window.minSize = NSSize(width: 480, height: 320)
         commandPalette = CommandPaletteController(session: session, mainWindow: window)
+        workerApproval = WorkerApprovalController(session: session, mainWindow: window)
         super.init(window: window)
         let saved = session.windowFrame
         window.delegate = self
@@ -121,6 +123,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func windowDidResize(_ notification: Notification) {
         noteFrame()
         commandPalette.relayout()
+        workerApproval.relayout()
     }
 
     func windowDidMiniaturize(_ notification: Notification) { commandPalette.close(reason: .resignedKey) }

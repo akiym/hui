@@ -59,6 +59,7 @@ public final class Server: @unchecked Sendable {
     var panes: [UUID: ServerPane] = [:] {
         didSet { countLock.withLock { publishedPaneCount = panes.count } }
     }
+    var spawns = SpawnBook()
     private var killDeadlines: [UUID: ContinuousClock.Instant] = [:]
     var idleDeadline: ContinuousClock.Instant?
     private(set) var shuttingDown = false
@@ -400,6 +401,14 @@ public final class Server: @unchecked Sendable {
         case .watch:
             guard let request = try? frame.decode(WatchRequest.self) else { return drop(connection) }
             handleWatch(request, from: connection)
+        case .spawnListen:
+            handleSpawnListen(from: connection)
+        case .spawn:
+            guard let request = try? frame.decode(SpawnRequest.self) else { return drop(connection) }
+            handleSpawn(request, from: connection)
+        case .spawnAnswer:
+            guard let answer = try? frame.decode(SpawnAnswer.self) else { return drop(connection) }
+            handleSpawnAnswer(answer, from: connection)
         case .shutdown:
             beginShutdown()
         case nil:
@@ -484,7 +493,11 @@ public final class Server: @unchecked Sendable {
 
     /// SIGHUP を送り、残っていれば killEscalation 後に SIGKILL
     private func hangUp(_ id: UUID) {
-        guard let pane = panes[id] else { return }
+        guard let pane = panes[id] else {
+            // 起こしたと答えた後、繋ぐ前に閉じられたワーカー
+            spawns.workers[id] = nil
+            return
+        }
         pane.sendHangup()
         if killDeadlines[id] == nil { killDeadlines[id] = clock.now.advanced(by: Self.killEscalation) }
     }
@@ -500,6 +513,7 @@ public final class Server: @unchecked Sendable {
     func paneDidExit(_ event: PaneExitedEvent) {
         panes[event.pane] = nil
         killDeadlines[event.pane] = nil
+        spawnPaneDidExit(event.pane)
         guard let frame = try? Frame(.paneExited, json: event) else { return }
         broadcastToControlConnections(frame)
         armIdleIfNeeded()
@@ -610,6 +624,7 @@ public final class Server: @unchecked Sendable {
         if case .pane(let id) = connection.kind, let pane = panes[id], pane.connection === connection {
             pane.connection = nil
         }
+        spawnConnectionDidDrop(connection)
         armIdleIfNeeded()
     }
 

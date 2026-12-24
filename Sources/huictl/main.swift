@@ -36,6 +36,18 @@ case .notify(let options):
     }
     done.wait()
     ChildProcess.exit(with: status.value)
+case .spawn(let options):
+    let done = DispatchSemaphore(value: 0)
+    let status = Box()
+    Task.detached {
+        status.value = .exited(
+            await SpawnCommand.run(
+                options, environment: ProcessInfo.processInfo.environment, paths: ServerPaths.current,
+                clientName: "huictl \(Hui.version)", readStdin: readStdin, stderr: printErr))
+        done.signal()
+    }
+    done.wait()
+    ChildProcess.exit(with: status.value)
 }
 
 /// 書くのは `done.signal()` の前、読むのは `done.wait()` の後なので、同時には触らない

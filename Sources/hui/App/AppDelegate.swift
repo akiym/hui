@@ -94,6 +94,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        windowController.workerApproval.notifier = notifier
+        windowController.workerApproval.start()
+
         // AppDelegate が session を、session がこのクロージャを保持するので、どちらも強参照で捕まえない
         session.onConfigReloaded = { [weak self] in
             guard let session = self?.session else { return }
